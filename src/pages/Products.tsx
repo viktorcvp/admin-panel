@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import DataTable, { type Column } from "../components/DataTable";
+import { useEffect, useMemo, useState } from "react";
+import DataTable, { type Column, type SortDirection } from "../components/DataTable";
 import ProductForm from "../components/ProductForm";
 import { productsApi } from "../api/products";
 import { useFetch } from "../hooks/useFetch";
@@ -12,16 +12,68 @@ export default function Products() {
     const [showForm, setShowForm] = useState(false);
     const [editing, setEditing] = useState<Product | null>(null);
 
+    // Поиск и сортировка
+    const [search, setSearch] = useState("");
+    const [sortBy, setSortBy] = useState<string | null>(null);
+    const [sortDir, setSortDir] = useState<SortDirection>(null);
+
     useEffect(() => {
         if (data) setProducts(data);
     }, [data]);
 
+    // Фильтр + сортировка
+    const visibleProducts = useMemo(() => {
+        let result = products;
+
+        // 1) Поиск по названию (без учёта регистра)
+        const q = search.trim().toLowerCase();
+        if (q) {
+            result = result.filter((p) => p.title.toLowerCase().includes(q));
+        }
+
+        // 2) Сортировка
+        if (sortBy && sortDir) {
+            result = [...result].sort((a, b) => {
+                const av = a[sortBy as keyof Product];
+                const bv = b[sortBy as keyof Product];
+                if (typeof av === "number" && typeof bv === "number") {
+                    return sortDir === "asc" ? av - bv : bv - av;
+                }
+                const as = String(av).toLowerCase();
+                const bs = String(bv).toLowerCase();
+                if (as < bs) return sortDir === "asc" ? -1 : 1;
+                if (as > bs) return sortDir === "asc" ? 1 : -1;
+                return 0;
+            });
+        }
+
+        return result;
+    }, [products, search, sortBy, sortDir]);
+
+    // Клик по заголовку: asc → desc → сброс
+    const handleSort = (columnId: string) => {
+        if (sortBy !== columnId) {
+            setSortBy(columnId);
+            setSortDir("asc");
+            return;
+        }
+        if (sortDir === "asc") {
+            setSortDir("desc");
+            return;
+        }
+        if (sortDir === "desc") {
+            setSortBy(null);
+            setSortDir(null);
+            return;
+        }
+        setSortDir("asc");
+    };
+
     const handleCreate = async (formData: Omit<Product, "id">) => {
-        const optimistic: Product = { ...formData, id: Date.now() };
-        setProducts((prev) => [optimistic, ...prev]);
-        setShowForm(false);
         try {
-            await productsApi.create(formData);
+            const created = await productsApi.create(formData);
+            setProducts((prev) => [created, ...prev]);
+            setShowForm(false);
         } catch {
             alert("Ошибка создания");
         }
@@ -51,18 +103,20 @@ export default function Products() {
     };
 
     const columns: Column<Product>[] = [
-        { id: "id", key: "id", label: "ID" },
-        { id: "title", key: "title", label: "Название" },
+        { id: "id", key: "id", label: "ID", sortable: true },
+        { id: "title", key: "title", label: "Название", sortable: true },
         {
             id: "price",
             key: "price",
             label: "Цена",
+            sortable: true,
             render: (row) => <span className="font-bold">{row.price.toLocaleString("ru-RU")} ₽</span>,
         },
         {
             id: "inStock",
             key: "inStock",
             label: "Наличие",
+            sortable: true,
             render: (row) => (row.inStock ? "✅ В наличии" : "❌ Нет"),
         },
         {
@@ -94,7 +148,7 @@ export default function Products() {
                 <div>
                     <h1 className="text-3xl font-bold text-slate-800">📦 Товары</h1>
                     <p className="text-slate-500 mt-1">
-                        {loading ? "Загрузка..." : `Всего: ${products.length}`}
+                        {loading ? "Загрузка..." : `Всего: ${products.length}${search ? ` (найдено: ${visibleProducts.length})` : ""}`}
                     </p>
                 </div>
                 <button
@@ -114,6 +168,25 @@ export default function Products() {
                 </div>
             )}
 
+            {/* Поиск */}
+            <div className="flex items-center gap-3">
+                <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="🔍 Поиск по названию..."
+                    className="flex-1 border border-slate-300 rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                {search && (
+                    <button
+                        onClick={() => setSearch("")}
+                        className="text-slate-500 hover:text-slate-700 text-sm px-3 py-2"
+                    >
+                        ✕ Сбросить
+                    </button>
+                )}
+            </div>
+
             {showForm && (
                 <ProductForm
                     initial={editing ?? {}}
@@ -131,7 +204,15 @@ export default function Products() {
                 </div>
             )}
 
-            {products.length > 0 && <DataTable columns={columns} data={products} />}
+            {products.length > 0 && (
+                <DataTable
+                    columns={columns}
+                    data={visibleProducts}
+                    sortBy={sortBy}
+                    sortDir={sortDir}
+                    onSort={handleSort}
+                />
+            )}
         </div>
     );
 }

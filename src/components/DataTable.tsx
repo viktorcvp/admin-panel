@@ -5,17 +5,31 @@ export interface Column<T> {
     key: keyof T;
     label: string;
     render?: (row: T) => ReactNode;
+    sortable?: boolean;
 }
+
+export type SortDirection = "asc" | "desc" | null;
 
 interface DataTableProps<T> {
     columns: Column<T>[];
     data: T[];
+    sortBy?: string | null;
+    sortDir?: SortDirection;
+    onSort?: (columnId: string) => void;
 }
 
 export default function DataTable<T extends { id: number | string }>({
     columns,
     data,
+    sortBy = null,
+    sortDir = null,
+    onSort,
 }: DataTableProps<T>) {
+    const renderSortIcon = (columnId: string) => {
+        if (sortBy !== columnId || sortDir === null) return <span className="text-gray-300">↕</span>;
+        return sortDir === "asc" ? <span className="text-blue-600">↑</span> : <span className="text-blue-600">↓</span>;
+    };
+
     return (
         <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
             <table className="min-w-full divide-y divide-gray-200">
@@ -24,9 +38,14 @@ export default function DataTable<T extends { id: number | string }>({
                         {columns.map((c) => (
                             <th
                                 key={c.id}
-                                className="px-4 py-3 text-left text-sm font-semibold text-gray-700"
+                                onClick={() => c.sortable && onSort?.(c.id)}
+                                className={`px-4 py-3 text-left text-sm font-semibold text-gray-700 ${c.sortable ? "cursor-pointer select-none hover:bg-gray-100" : ""
+                                    }`}
                             >
-                                {c.label}
+                                <span className="inline-flex items-center gap-1">
+                                    {c.label}
+                                    {c.sortable && renderSortIcon(c.id)}
+                                </span>
                             </th>
                         ))}
                     </tr>
